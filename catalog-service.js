@@ -7,8 +7,8 @@ const ORIGIN = 'https://v3-cinemeta.strem.io';
 // Limit untrusted upstream search responses, not the packaged browse catalogue.
 const MAX_SEARCH_MOVIES = 50;
 const MAX_BODY_BYTES = 512 * 1024;
-const POSTER_HOSTS = new Set(['images.metahub.space', 'image.tmdb.org']);
-const UNAVAILABLE = 'Поиск по большому каталогу временно недоступен. Попробуйте позже или вставьте ссылку на видео для совместного просмотра.';
+const POSTER_HOSTS = new Set(['images.metahub.space', 'image.tmdb.org', 'www.mosfilm.ru', 'mosfilm.ru', 'pic.rtbcdn.ru']);
+const UNAVAILABLE = 'Поиск по большому каталогу временно недоступен. Сохранённые фильмы и варианты просмотра остаются доступны.';
 const GENRES = {
   Action: 'Боевик', Adventure: 'Приключения', Animation: 'Мультфильм',
   Biography: 'Биография', Comedy: 'Комедия', Crime: 'Криминал',
@@ -45,6 +45,60 @@ function safeUrl(value, poster = false) {
   } catch { return ''; }
 }
 
+// Match the video URL formats supported by app.js. A general HTTPS page is
+// not a playback source, even when it came from a trusted catalogue file.
+function playbackUrl(value) {
+  const safe = safeUrl(typeof value === 'string' ? value.trim() : '');
+  if (!safe) return '';
+  const url = new URL(safe);
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+  let id, match;
+  if (['youtube.com', 'm.youtube.com', 'youtube-nocookie.com', 'youtu.be'].includes(host)) {
+    id = host === 'youtu.be' ? url.pathname.slice(1).split('/')[0]
+      : url.pathname === '/watch' ? url.searchParams.get('v')
+      : url.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]{11})(?:\/|$)/)?.[1];
+    return /^[\w-]{11}$/.test(id || '') ? 'https://www.youtube.com/watch?v=' + id : '';
+  }
+  if (host === 'rutube.ru' && (match = url.pathname.match(/^\/(?:video|shorts|play\/embed)\/([a-f\d]{32})(?:\/|$)/i))) {
+    return 'https://rutube.ru/video/' + match[1] + '/';
+  }
+  if (['vk.com', 'vk.ru', 'vkvideo.ru', 'm.vk.com', 'm.vk.ru'].includes(host)) {
+    match = (url.searchParams.get('z') || url.pathname).match(/(?:^|\/)video(-?\d+)_(\d+)(?:$|[/?_])/);
+    const owner = match?.[1] || (url.pathname === '/video_ext.php' && url.searchParams.get('oid'));
+    id = match?.[2] || (url.pathname === '/video_ext.php' && url.searchParams.get('id'));
+    if (/^-?\d+$/.test(owner || '') && /^\d+$/.test(id || '')) return `https://vkvideo.ru/video${owner}_${id}`;
+  }
+  return '';
+}
+
+function searchKey(value) {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g, 'е')
+    .replace(/([\p{L}])(\d)/gu, '$1 $2').replace(/(\d)([\p{L}])/gu, '$1 $2')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function aliases(value) {
+  return Array.isArray(value) ? [...new Set(value.slice(0, 12).map(item => text(item)).filter(Boolean))] : [];
+}
+
+function playbackSources(raw, primary, primaryLabel) {
+  const candidates = [{ url: primary, label: primaryLabel }, ...(Array.isArray(raw) ? raw.slice(0, 12) : [])];
+  const seen = new Set();
+  const sources = [];
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'object') continue;
+    const url = playbackUrl(candidate.url);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const host = new URL(url).hostname;
+    const provider = host === 'rutube.ru' ? 'rutube' : host === 'vkvideo.ru' ? 'vk' : 'youtube';
+    const label = text(candidate.label, 80) || { rutube: 'Rutube', vk: 'VK Видео', youtube: 'YouTube' }[provider];
+    sources.push({ url, label, provider });
+    if (sources.length === 8) break;
+  }
+  return sources;
+}
+
 function year(value) {
   const match = String(typeof value === 'number' || typeof value === 'string' ? value : '').match(/^(\d{4})(?:$|[-–\s])/);
   const result = match ? Number(match[1]) : 0;
@@ -73,15 +127,16 @@ function normalizeLocal(raw, index) {
   if (!title) return null;
   const id = typeof raw.id === 'number' ? String(raw.id) : text(raw.id, 80);
   const labels = genres(raw.genre);
-  const link = safeUrl(typeof raw.link === 'string' ? raw.link.trim() : '');
+  const sources = playbackSources(raw.sources, raw.link, raw.sourceLabel);
+  const link = sources[0]?.url || '';
   return {
     imdbId: imdbId(raw.imdbId) || imdbId(raw.imdb_id) || imdbId(raw.id),
     genres: labels,
     movie: {
-      id: id || `local-${index + 1}`, title, originalTitle: text(raw.originalTitle), year: year(raw.year),
+      id: id || `local-${index + 1}`, title, originalTitle: text(raw.originalTitle), aliases: aliases(raw.aliases), year: year(raw.year),
       genre: labels.join(', ') || 'Фильм', actors: actors(raw.actors),
-      poster: safeUrl(raw.poster, true), link,
-      sourceLabel: text(raw.sourceLabel, 80) || (link ? 'Подборка' : '')
+      poster: safeUrl(raw.poster, true), link, sources,
+      sourceLabel: sources[0]?.label || ''
     }
   };
 }
@@ -97,7 +152,7 @@ function normalizeMeta(raw) {
     movie: {
       id, title, year: year(raw.releaseInfo || raw.year),
       genre: labels.join(', ') || 'Фильм', actors: actors(raw.cast || raw.actors),
-      poster: safeUrl(raw.poster, true), link: '', sourceLabel: 'Cinemeta'
+      poster: safeUrl(raw.poster, true), link: '', sources: [], sourceLabel: 'Cinemeta'
     }
   };
 }
@@ -153,6 +208,17 @@ function createCatalogService({
   }
   const local = [...localByKey.values()];
   const localByImdb = new Map(local.filter(entry => entry.imdbId).map(entry => [entry.imdbId, entry]));
+  const localWithoutImdbByTitleYear = new Map();
+  for (const entry of local) {
+    if (entry.imdbId || !entry.movie.year) continue;
+    for (const title of [entry.movie.title, entry.movie.originalTitle]) {
+      const name = searchKey(title);
+      if (!name) continue;
+      const key = `${entry.movie.year}:${name}`;
+      if (!localWithoutImdbByTitleYear.has(key)) localWithoutImdbByTitleYear.set(key, entry);
+      else if (localWithoutImdbByTitleYear.get(key) !== entry) localWithoutImdbByTitleYear.set(key, null);
+    }
+  }
   const cache = new Map();
   const inFlight = new Map();
 
@@ -200,13 +266,14 @@ function createCatalogService({
     const cleanedQuery = text(query, 121);
     const tooLong = cleanedQuery.length > 120 || (typeof query === 'string' && query.length > 1024);
     const normalizedQuery = cleanedQuery.slice(0, 120);
-    const searchTerm = normalizedQuery.toLocaleLowerCase('ru');
+    const searchTerm = searchKey(normalizedQuery);
     const selectedGenre = genreLabel(genre) || 'Все';
     const matchesGenre = entry => selectedGenre.toLocaleLowerCase('ru') === 'все' || entry.genres.includes(selectedGenre);
     const localMatches = local.filter(entry =>
-      !searchTerm || `${entry.movie.title} ${entry.movie.originalTitle} ${entry.movie.actors}`.toLocaleLowerCase('ru').includes(searchTerm));
+      !searchTerm || searchKey([entry.movie.title, entry.movie.originalTitle, ...entry.movie.aliases, entry.movie.actors].join(' ')).includes(searchTerm));
     const result = (entries, provider, warning = '') => ({
-      movies: entries.filter(matchesGenre).map(entry => ({ ...entry.movie })),
+      movies: entries.filter(matchesGenre).sort((a, b) => Number(Boolean(b.movie.link)) - Number(Boolean(a.movie.link)))
+        .map(entry => ({ ...entry.movie, sources: entry.movie.sources.map(source => ({ ...source })), ...(entry.movie.aliases ? { aliases: [...entry.movie.aliases] } : {}) })),
       query: normalizedQuery, provider, warning
     });
     if (tooLong) return result(localMatches, 'local', 'Для поиска введите от 2 до 120 символов.');
@@ -217,6 +284,13 @@ function createCatalogService({
       const merged = new Map(localMatches.map(entry => [entry.imdbId || entry.movie.id, entry]));
       for (const entry of remote) {
         const preferred = localByImdb.get(entry.imdbId);
+        const sameTitleYear = entry.movie.year
+          ? localWithoutImdbByTitleYear.get(`${entry.movie.year}:${searchKey(entry.movie.title)}`)
+          : null;
+        // Suppress a duplicate discovery row only when an unambiguous local
+        // film is already in these results. Keep its original identity and do
+        // not infer an IMDb ID or attach its source to the remote record.
+        if (!preferred && sameTitleYear && merged.has(sameTitleYear.movie.id) && matchesGenre(sameTitleYear)) continue;
         const resolved = preferred ? {
           ...preferred, genres: [...new Set([...preferred.genres, ...entry.genres])]
         } : entry;

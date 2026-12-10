@@ -38,6 +38,29 @@ test('empty and short queries stay local; genre and actor search work', async ()
   assert.equal(calls, 1);
 });
 
+test('known source choices are supported, distinct, bounded and do not trust provider labels', async () => {
+  const youtube = 'https://www.youtube.com/watch?v=abcdefghijk';
+  const service = createCatalogService({ localMovies: [{ ...LOCAL, sources: [
+    { url: LOCAL.link, label: 'duplicate' },
+    { url: youtube, label: '<b>Другой плеер</b>', provider: 'rutube' },
+    { url: 'https://vk.com/video-12_34', label: 'VK' },
+    { url: 'https://rutube.ru.evil.example/video/0123456789abcdef0123456789abcdef/' },
+    { url: 'https://rutube.ru/channel/123/' },
+    { url: 'javascript:alert(1)' }, null
+  ] }], fetchImpl: async () => response([]) });
+  const film = (await service.search()).movies[0];
+  assert.equal(film.link, LOCAL.link);
+  assert.deepEqual(film.sources, [
+    { url: LOCAL.link, label: LOCAL.sourceLabel, provider: 'rutube' },
+    { url: youtube, label: 'Другой плеер', provider: 'youtube' },
+    { url: 'https://vkvideo.ru/video-12_34', label: 'VK', provider: 'vk' }
+  ]);
+  film.sources[0].url = 'https://evil.example/';
+  assert.equal((await service.search()).movies[0].sources[0].url, LOCAL.link);
+  const fallback = createCatalogService({ localMovies: [{ title: 'Есть вариант', sources: [{ url: youtube }] }] });
+  assert.equal((await fallback.search()).movies[0].link, youtube);
+});
+
 test('Russian query is encoded as one path value on the fixed metadata origin', async () => {
   let sent;
   const service = createCatalogService({ fetchImpl: async (url, options) => {
@@ -56,7 +79,7 @@ test('Russian query is encoded as one path value on the fixed metadata origin', 
 
 test('metadata is bounded, normalized and never imports upstream video links', async () => {
   const metas = [
-    { ...META, name: '<b>Interstellar</b>\u0000\u202e', link: 'https://evil.example/film', streams: ['secret'] },
+    { ...META, name: '<b>Interstellar</b>\u0000\u202e', link: 'https://evil.example/film', streams: ['secret'], sources: [{ url: LOCAL.link }] },
     { ...META, id: 'tt1000001', poster: 'javascript:alert(1)' },
     { ...META, id: 'tt1000002', poster: 'https://images.metahub.space.evil.example/a' },
     { ...META, id: 'tt1000003', poster: 'https://user:pass@image.tmdb.org/t/p/w500/a.jpg' },
@@ -73,6 +96,7 @@ test('metadata is bounded, normalized and never imports upstream video links', a
   for (const movie of found.movies) {
     assert.equal(movie.link, '');
     assert.equal(movie.streams, undefined);
+    assert.deepEqual(movie.sources, []);
     assert.ok(movie.title.length <= 180);
     assert.ok(movie.actors.length <= 560);
   }
@@ -230,7 +254,7 @@ test('the whole saved catalogue is available for browsing beyond the old 50-film
   const all = await service.search();
   assert.equal(all.movies.length, saved.length);
   assert.equal(all.movies[159].title, 'Фильм 159');
-  assert.equal(all.movies[145].link, LOCAL.link);
+  assert.equal(all.movies.find(movie => movie.id === 'saved-145').link, LOCAL.link);
   const family = await service.search({ genre: 'Семейный' });
   assert.equal(family.movies.length, 80);
   assert.equal(family.movies.at(-1).title, 'Фильм 159');
@@ -250,4 +274,88 @@ test('search preserves a verified source beyond the first 50 saved films', async
   assert.equal(found.movies.length, 1);
   assert.equal(found.movies[0].title, LOCAL.title);
   assert.equal(found.movies[0].link, LOCAL.link);
+});
+
+test('only supported playback URLs become sources; studio records do not require an IMDb match', async () => {
+  const records = [
+    { id: 'yt', title: 'На YouTube', link: 'https://youtu.be/dQw4w9WgXcQ?t=10' },
+    { id: 'vk', title: 'На VK', link: 'https://vk.com/video_ext.php?oid=-123&id=456&js_api=1' },
+    { id: 'rt', title: 'На Rutube', link: 'https://rutube.ru/play/embed/0123456789abcdef0123456789abcdef' },
+    { id: 'page', title: 'Страница', link: 'https://www.mosfilm.ru/cinema/film/' },
+    { id: 'lookalike', title: 'Подмена', link: 'https://rutube.ru.example.com/video/0123456789abcdef0123456789abcdef/' },
+    { id: 'credentials', title: 'Пароль в URL', link: 'https://user:pass@youtube.com/watch?v=dQw4w9WgXcQ' },
+    { id: 'port', title: 'Другой порт', link: 'https://youtube.com:8443/watch?v=dQw4w9WgXcQ' },
+    { id: 'channel', title: 'Канал', link: 'https://www.youtube.com/@studio' }
+  ];
+  const service = createCatalogService({ localMovies: records, fetchImpl: async () => response([]) });
+  const result = await service.search();
+  assert.equal(result.movies.length, records.length);
+  assert.deepEqual(result.movies.filter(movie => movie.link).map(movie => [movie.id, movie.link]), [
+    ['yt', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'],
+    ['vk', 'https://vkvideo.ru/video-123_456'],
+    ['rt', LOCAL.link]
+  ]);
+  assert.equal((await service.search({ query: 'На VK' })).movies[0].id, 'vk');
+});
+
+test('aliases, punctuation and ё normalize without making an unavailable sequel playable', async () => {
+  const service = createCatalogService({ localMovies: [
+    { id: 'dune2', imdbId: 'tt15239678', title: 'Дюна: Часть вторая', aliases: ['Дюна 2', 'Dune 2'], link: '' },
+    { id: 'elki', title: 'Ёлки — история', link: LOCAL.link },
+    { id: 'spider', title: 'Человек-паук', link: '' }
+  ], fetchImpl: async () => response([]) });
+  const found = await service.search({ query: 'дюна2' });
+  assert.equal(found.movies[0].id, 'dune2');
+  assert.equal(found.movies[0].link, '');
+  assert.equal((await service.search({ query: 'елки история' })).movies[0].id, 'elki');
+  assert.equal((await service.search({ query: 'Человек паук' })).movies[0].id, 'spider');
+  found.movies[0].aliases.push('несуществующий псевдоним');
+  assert.equal((await service.search({ query: 'несуществующий псевдоним' })).movies.length, 0);
+});
+
+test('verified studio and Rutube poster hosts are accepted without accepting host lookalikes', async () => {
+  const hosts = ['www.mosfilm.ru', 'mosfilm.ru', 'pic.rtbcdn.ru', 'www.mosfilm.ru.evil.example'];
+  const service = createCatalogService({ localMovies: hosts.map((host, index) => ({
+    id: 'poster-' + index, title: 'Постер ' + index, poster: `https://${host}/poster.jpg`
+  })) });
+  const result = await service.search();
+  assert.ok(result.movies.slice(0, 3).every(movie => movie.poster));
+  assert.equal(result.movies[3].poster, '');
+});
+
+test('a unique exact title and year suppress duplicate metadata while keeping a no-IMDb source identity', async () => {
+  for (const [title, originalTitle, remoteName, query] of [
+    ['Ёлки — история', '', 'Елки: история', 'елки'],
+    ['Космическая история', 'Space: Story', 'Space Story', 'space']
+  ]) {
+    const saved = { id: 'studio-film', title, originalTitle, year: 2020, genre: 'Драма', link: LOCAL.link };
+    const service = createCatalogService({ localMovies: [saved], fetchImpl: async () => response([
+      { ...META, name: remoteName, releaseInfo: '2020' }
+    ]) });
+    const result = await service.search({ query });
+    assert.equal(result.movies.length, 1);
+    assert.equal(result.movies[0].id, saved.id);
+    assert.equal(result.movies[0].title, saved.title);
+    assert.equal(result.movies[0].link, LOCAL.link);
+    assert.equal(result.movies[0].imdbId, undefined);
+  }
+});
+
+test('different years, missing years and ambiguous local identities retain separate metadata discoveries', async () => {
+  const saved = { id: 'studio-film', title: 'Одинаковое название', year: 2020, link: LOCAL.link };
+  for (const [records, remoteYear] of [
+    [[saved], '2021'],
+    [[saved], ''],
+    [[{ ...saved, year: '' }], '2020'],
+    [[saved, { ...saved, id: 'different-studio-film' }], '2020']
+  ]) {
+    const service = createCatalogService({ localMovies: records, fetchImpl: async () => response([
+      { ...META, name: saved.title, releaseInfo: remoteYear }
+    ]) });
+    const result = await service.search({ query: 'одинаковое' });
+    assert.equal(result.movies.length, records.length + 1);
+    const remote = result.movies.find(movie => movie.id === META.id);
+    assert.ok(remote, 'uncertain identity must remain a separate discovery');
+    assert.equal(remote.link, '', 'the studio source must not transfer to a guessed IMDb identity');
+  }
 });

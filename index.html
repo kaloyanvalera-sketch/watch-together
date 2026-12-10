@@ -39,19 +39,27 @@
       </div>
       <div class="catalog-toolbar">
         <div class="catalog-availability" role="group" aria-label="Доступность просмотра">
-          <button type="button" class="availability-filter" id="catalog-all" aria-pressed="true">Все фильмы</button>
-          <button type="button" class="availability-filter" id="catalog-playable" aria-pressed="false">Можно смотреть</button>
+          <button type="button" class="availability-filter" id="catalog-playable" aria-pressed="true">Можно смотреть</button>
+          <button type="button" class="availability-filter" id="catalog-all" aria-pressed="false">Все фильмы</button>
         </div>
         <label class="catalog-sort" for="catalog-sort"><span>Порядок</span><select id="catalog-sort"><option value="selection">Наша подборка</option><option value="newest">Сначала новые</option><option value="title">По названию</option></select></label>
       </div>
       <div id="genres" class="genres" role="group" aria-label="Жанры"></div>
       <p id="catalog-note" class="hint" role="status">Загружаем каталог…</p>
+      <section id="viewing-options" class="viewing-options" aria-labelledby="viewing-options-title" hidden>
+        <div class="viewing-options-heading">
+          <h3 id="viewing-options-title" tabindex="-1">Варианты просмотра</h3>
+          <button type="button" class="text-button" id="viewing-options-close">Закрыть</button>
+        </div>
+        <div id="viewing-options-body"></div>
+        <div class="viewing-options-footer"><span class="hint">Можно добавить свой вариант:</span><button type="button" class="text-button" id="viewing-options-paste">У меня есть своя ссылка</button></div>
+      </section>
       <div id="list" class="movie-grid" aria-label="Фильмы"></div>
       <div class="catalog-pagination">
         <p id="catalog-count" class="hint" role="status"></p>
         <button type="button" class="button secondary" id="catalog-more" aria-controls="list" hidden>Показать ещё</button>
       </div>
-      <div class="catalog-fallback"><span>Нет нужного фильма?</span><button type="button" class="text-button" id="watch-by-link">Смотреть по ссылке</button></div>
+      <div class="catalog-fallback"><span>Ищете конкретный фильм?</span><button type="button" class="text-button" id="watch-by-link">Найти фильм</button></div>
     </section>
 
     <main class="layout" id="watch-room">
@@ -65,7 +73,7 @@
             <div class="empty-screen">
               <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 72 72" fill="none"><rect x="9" y="17" width="54" height="38" rx="9" stroke="currentColor" stroke-width="2"/><path d="m31 27 16 9-16 9V27Z" fill="currentColor"/></svg></span>
               <h1>Хорошее кино.<br>Ваша компания.</h1>
-              <p>Добавьте ссылку на видео<br>и позовите близких в комнату.</p>
+              <p>Выберите фильм в каталоге<br>и позовите близких в комнату.</p>
             </div>
           </div>
           <div class="playback-controls" aria-label="Управление видео для всей комнаты">
