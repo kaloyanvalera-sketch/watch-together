@@ -29,17 +29,28 @@
       <span class="participants" id="participants" aria-live="polite">В комнате: 0</span>
     </div>
 
-    <section class="catalog panel" id="catalog" aria-labelledby="catalog-title">
+    <section class="catalog" id="catalog" aria-labelledby="catalog-title">
       <div class="section-heading catalog-heading">
-        <div><span class="eyebrow">ВЫБИРАЙТЕ КИНО ДЛЯ СВОИХ</span><h2 id="catalog-title">Каталог фильмов</h2></div>
+        <div><span class="eyebrow">ВЫБИРАЙТЕ КИНО ДЛЯ СВОИХ</span><h2 id="catalog-title">Каталог фильмов</h2><p id="catalog-total" class="catalog-total">Большая подборка для вашего вечера</p></div>
         <form class="catalog-search" id="catalog-search" role="search">
           <label class="search-field"><span class="sr-only">Название фильма</span><input id="find" type="search" placeholder="Какой фильм ищем?" autocomplete="off" maxlength="120"></label>
           <button type="submit" class="button primary">Найти</button>
         </form>
       </div>
+      <div class="catalog-toolbar">
+        <div class="catalog-availability" role="group" aria-label="Доступность просмотра">
+          <button type="button" class="availability-filter" id="catalog-all" aria-pressed="true">Все фильмы</button>
+          <button type="button" class="availability-filter" id="catalog-playable" aria-pressed="false">Можно смотреть</button>
+        </div>
+        <label class="catalog-sort" for="catalog-sort"><span>Порядок</span><select id="catalog-sort"><option value="selection">Наша подборка</option><option value="newest">Сначала новые</option><option value="title">По названию</option></select></label>
+      </div>
       <div id="genres" class="genres" role="group" aria-label="Жанры"></div>
       <p id="catalog-note" class="hint" role="status">Загружаем каталог…</p>
-      <div id="list" class="movie-grid" aria-live="polite"></div>
+      <div id="list" class="movie-grid" aria-label="Фильмы"></div>
+      <div class="catalog-pagination">
+        <p id="catalog-count" class="hint" role="status"></p>
+        <button type="button" class="button secondary" id="catalog-more" aria-controls="list" hidden>Показать ещё</button>
+      </div>
       <div class="catalog-fallback"><span>Нет нужного фильма?</span><button type="button" class="text-button" id="watch-by-link">Смотреть по ссылке</button></div>
     </section>
 

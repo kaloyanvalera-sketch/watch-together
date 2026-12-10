@@ -4,7 +4,8 @@
 // Official endpoint: https://github.com/Stremio/stremio-official-addons/blob/master/index.json
 // Catalog protocol: https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/requests/defineCatalogHandler.md
 const ORIGIN = 'https://v3-cinemeta.strem.io';
-const MAX_MOVIES = 50;
+// Limit untrusted upstream search responses, not the packaged browse catalogue.
+const MAX_SEARCH_MOVIES = 50;
 const MAX_BODY_BYTES = 512 * 1024;
 const POSTER_HOSTS = new Set(['images.metahub.space', 'image.tmdb.org']);
 const UNAVAILABLE = 'Поиск по большому каталогу временно недоступен. Попробуйте позже или вставьте ссылку на видео для совместного просмотра.';
@@ -77,7 +78,7 @@ function normalizeLocal(raw, index) {
     imdbId: imdbId(raw.imdbId) || imdbId(raw.imdb_id) || imdbId(raw.id),
     genres: labels,
     movie: {
-      id: id || `local-${index + 1}`, title, year: year(raw.year),
+      id: id || `local-${index + 1}`, title, originalTitle: text(raw.originalTitle), year: year(raw.year),
       genre: labels.join(', ') || 'Фильм', actors: actors(raw.actors),
       poster: safeUrl(raw.poster, true), link,
       sourceLabel: text(raw.sourceLabel, 80) || (link ? 'Подборка' : '')
@@ -143,7 +144,7 @@ function createCatalogService({
   const timeout = boundedOption(timeoutMs, 6000, 6000);
   const concurrency = boundedOption(maxConcurrentRequests, 4, 8);
   const localByKey = new Map();
-  for (const [index, raw] of (Array.isArray(localMovies) ? localMovies.slice(0, MAX_MOVIES) : []).entries()) {
+  for (const [index, raw] of (Array.isArray(localMovies) ? localMovies : []).entries()) {
     const entry = normalizeLocal(raw, index);
     if (!entry) continue;
     const key = entry.imdbId || entry.movie.id;
@@ -182,7 +183,7 @@ function createCatalogService({
           if (!response?.ok) throw new Error('Catalog request failed');
           const data = await readJson(response);
           if (!data || !Array.isArray(data.metas)) throw new Error('Invalid catalog response');
-          return data.metas.slice(0, MAX_MOVIES).map(normalizeMeta).filter(Boolean);
+          return data.metas.slice(0, MAX_SEARCH_MOVIES).map(normalizeMeta).filter(Boolean);
         })();
         const entries = await Promise.race([request, aborted]);
         cache.set(key, { entries, expiresAt: now() + ttl });
@@ -203,9 +204,9 @@ function createCatalogService({
     const selectedGenre = genreLabel(genre) || 'Все';
     const matchesGenre = entry => selectedGenre.toLocaleLowerCase('ru') === 'все' || entry.genres.includes(selectedGenre);
     const localMatches = local.filter(entry =>
-      !searchTerm || `${entry.movie.title} ${entry.movie.actors}`.toLocaleLowerCase('ru').includes(searchTerm));
+      !searchTerm || `${entry.movie.title} ${entry.movie.originalTitle} ${entry.movie.actors}`.toLocaleLowerCase('ru').includes(searchTerm));
     const result = (entries, provider, warning = '') => ({
-      movies: entries.filter(matchesGenre).slice(0, MAX_MOVIES).map(entry => ({ ...entry.movie })),
+      movies: entries.filter(matchesGenre).map(entry => ({ ...entry.movie })),
       query: normalizedQuery, provider, warning
     });
     if (tooLong) return result(localMatches, 'local', 'Для поиска введите от 2 до 120 символов.');

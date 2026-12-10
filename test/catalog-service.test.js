@@ -203,7 +203,7 @@ test('different queries cannot create unlimited simultaneous upstream requests',
   assert.equal(calls, 2);
 });
 
-test('downstream result is capped at 50 movies and long queries do not reach the provider', async () => {
+test('upstream search is capped at 50 movies and long queries do not reach the provider', async () => {
   let calls = 0;
   const service = createCatalogService({ fetchImpl: async () => {
     calls++;
@@ -215,4 +215,39 @@ test('downstream result is capped at 50 movies and long queries do not reach the
   assert.equal(long.query.length, 120);
   assert.match(long.warning, /120/);
   assert.equal(calls, 1);
+});
+
+test('the whole saved catalogue is available for browsing beyond the old 50-film limit', async () => {
+  let calls = 0;
+  const saved = Array.from({ length: 160 }, (_, index) => ({
+    id: 'saved-' + index, imdbId: 'tt' + (2000000 + index),
+    title: 'Фильм ' + index, year: 2000 + index % 20,
+    genre: index % 2 ? 'Комедия, Семейный' : 'Драма', link: ''
+  }));
+  saved[145] = { ...saved[145], link: LOCAL.link, sourceLabel: 'Мосфильм' };
+  const service = createCatalogService({ localMovies: saved,
+    fetchImpl: async () => { calls++; return response([]); } });
+  const all = await service.search();
+  assert.equal(all.movies.length, saved.length);
+  assert.equal(all.movies[159].title, 'Фильм 159');
+  assert.equal(all.movies[145].link, LOCAL.link);
+  const family = await service.search({ genre: 'Семейный' });
+  assert.equal(family.movies.length, 80);
+  assert.equal(family.movies.at(-1).title, 'Фильм 159');
+  assert.equal(calls, 0, 'browsing all saved records must work without the external provider');
+});
+
+test('search preserves a verified source beyond the first 50 saved films', async () => {
+  const saved = Array.from({ length: 75 }, (_, index) => ({
+    id: 'saved-' + index, imdbId: 'tt' + (3000000 + index),
+    title: 'Запись ' + index, genre: 'Драма', link: ''
+  }));
+  saved.push(LOCAL);
+  const service = createCatalogService({ localMovies: saved, fetchImpl: async () => response([
+    { ...META, id: LOCAL.imdbId, name: 'Ivan Vasilyevich Changes His Profession', genres: ['Comedy'] }
+  ]) });
+  const found = await service.search({ query: 'Ivan Vasilyevich' });
+  assert.equal(found.movies.length, 1);
+  assert.equal(found.movies[0].title, LOCAL.title);
+  assert.equal(found.movies[0].link, LOCAL.link);
 });
