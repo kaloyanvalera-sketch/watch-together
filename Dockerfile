@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
-COPY --chown=node:node server.js catalog-service.js app.js catalog.js movies.js index.html styles.css ./
+COPY --chown=node:node server.js catalog-service.js telegram-bot.js app.js catalog.js movies.js index.html styles.css ./
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]

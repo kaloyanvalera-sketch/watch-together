@@ -7,6 +7,8 @@ services:
       NODE_ENV: production
       PORT: 3000
       MINI_APP_URL: ${MINI_APP_URL-https://t.me/bober_films_bot/watch}
+      BOT_TOKEN: ${BOT_TOKEN:-}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
     ports:
       - "127.0.0.1:${LOCAL_PORT:-3000}:3000"
     healthcheck:

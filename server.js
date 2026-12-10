@@ -3,6 +3,7 @@ const { createServer } = require('node:http');
 const path = require('node:path');
 const { Server } = require('socket.io');
 const { createCatalogService } = require('./catalog-service');
+const { installTelegramBot } = require('./telegram-bot');
 const localMovies = require('./movies');
 
 const ROOM_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -29,6 +30,12 @@ function createWatchServer(options = {}) {
   const cleanupTimers = new Map();
   const catalog = createCatalogService({ localMovies, fetchImpl: options.catalogFetch || fetch });
   const config = { miniAppUrl: miniAppUrl(options.miniAppUrl ?? process.env.MINI_APP_URL ?? DEFAULT_MINI_APP_URL) };
+  const bot = installTelegramBot(app, {
+    token: options.botToken ?? (process.env.BOT_TOKEN || process.env['BOT-TOKEN']),
+    appUrl: options.botAppUrl ?? (process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || ''),
+    expectedUsername: 'bober_films_bot',
+    fetchImpl: options.botFetch || fetch
+  });
   let closing = false;
   let closePromise;
 
@@ -203,13 +210,21 @@ function createWatchServer(options = {}) {
     return closePromise;
   }
 
-  return { app, http, io, close };
+  return { app, http, io, close, bot };
 }
 
 if (require.main === module) {
   const server = createWatchServer();
   const port = process.env.PORT || 3000;
-  server.http.listen(port, () => console.log('Смотрим вместе: сервер слушает порт ' + port));
+  server.http.listen(port, () => {
+    console.log('Смотрим вместе: сервер слушает порт ' + port);
+    // Bot configuration is optional and cannot prevent the Mini App from starting.
+    server.bot.configure().then(result => {
+      if (!result.enabled) console.log('Telegram: BOT_TOKEN не задан, приветствие пока отключено.');
+      else if (result.ok) console.log('Telegram: приветствие, меню и webhook настроены для @bober_films_bot.');
+      else console.error('Telegram: настройка не завершена (' + result.code + ').');
+    }).catch(() => console.error('Telegram: настройка временно недоступна.'));
+  });
 }
 
 module.exports = { createWatchServer };
