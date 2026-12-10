@@ -1,39 +1,101 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Смотрим вместе</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="/socket.io/socket.io.js"></script>
-<script src="https://vk.com/js/api/videoplayer.js"></script>
-<style>
-:root{color-scheme:dark}
-body{margin:0;min-height:100vh;font-family:-apple-system,system-ui,sans-serif;color:#fff;
-background:radial-gradient(circle at 10% 35%,#c4142fcc,transparent 45%),radial-gradient(circle at 95% 75%,#8e0620,transparent 50%),#050002;background-attachment:fixed}
-#screen{margin:12px;aspect-ratio:16/9;background:#000;border-radius:22px;overflow:hidden;border:1px solid #ffffff2e;box-shadow:0 12px 40px #ff17402e}
-#screen iframe{width:100%;height:100%;border:0}
-main{margin:12px;padding:14px;display:grid;gap:10px;border-radius:28px;background:#ffffff0f;border:1px solid #ffffff26;
--webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);box-shadow:inset 0 1px 0 #ffffff40,0 10px 30px #0008}
-input,button{font:inherit;min-width:0;padding:14px 18px;border-radius:999px;color:#fff;background:#ffffff14;border:1px solid #ffffff2b;box-shadow:inset 0 1px 0 #ffffff33}
-input::placeholder{color:#ffffff80}
-#open{background:linear-gradient(#ff3b57cc,#b00a26cc);font-weight:600}
-button:active{transform:scale(.97)}
-:focus-visible{outline:2px solid #ff6b7f}
-#msg{text-align:center;color:#ffb3bd}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#100b12">
+  <meta name="description" content="Выберите видео, пригласите близких и смотрите его вместе в одной комнате.">
+  <title>Смотрим вместе — ваш вечер кино</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="/socket.io/socket.io.js"></script>
+  <script defer src="/config.js"></script>
+  <script defer src="/app.js"></script>
+  <script defer src="/movies.js"></script>
+  <script defer src="/catalog.js"></script>
 </head>
 <body>
-<div id="screen"></div>
-<main>
-  <input id="link" placeholder="Ссылка на YouTube, Rutube или VK Видео">
-  <button id="open">Включить для всех</button>
-  <button id="sync">Догнать остальных</button>
-  <button id="invite">Пригласить в комнату</button>
-  <div id="msg"></div>
-</main>
-<script src="app.js"></script>
-<script src="movies.js"></script>
-<script src="catalog.js"></script>
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Смотрим вместе, к началу страницы">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M10 7.5 24 16 10 24.5V7.5Z" fill="currentColor"/><path d="M5 8v16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></span>
+        <span>Смотрим вместе<span class="brand-caption">Ваш вечер кино</span></span>
+      </a>
+      <span class="connection" id="connection" role="status" aria-live="polite">Подключаемся…</span>
+    </header>
+
+    <div class="room-strip">
+      <span class="room-label">Комната <code id="room-code">…</code></span>
+      <span class="participants" id="participants" aria-live="polite">В комнате: 0</span>
+    </div>
+
+    <section class="catalog panel" id="catalog" aria-labelledby="catalog-title">
+      <div class="section-heading catalog-heading">
+        <div><span class="eyebrow">ВЫБИРАЙТЕ КИНО ДЛЯ СВОИХ</span><h2 id="catalog-title">Каталог фильмов</h2></div>
+        <form class="catalog-search" id="catalog-search" role="search">
+          <label class="search-field"><span class="sr-only">Название фильма</span><input id="find" type="search" placeholder="Какой фильм ищем?" autocomplete="off" maxlength="120"></label>
+          <button type="submit" class="button primary">Найти</button>
+        </form>
+      </div>
+      <div id="genres" class="genres" role="group" aria-label="Жанры"></div>
+      <p id="catalog-note" class="hint" role="status">Загружаем каталог…</p>
+      <div id="list" class="movie-grid" aria-live="polite"></div>
+      <div class="catalog-fallback"><span>Нет нужного фильма?</span><button type="button" class="text-button" id="watch-by-link">Смотреть по ссылке</button></div>
+    </section>
+
+    <main class="layout" id="watch-room">
+      <section class="watch-column" aria-label="Совместный просмотр">
+        <div class="viewer panel">
+          <div class="viewer-heading">
+            <span class="eyebrow">НА ЭКРАНЕ</span>
+            <span id="now-playing">Выберите видео, чтобы начать</span>
+          </div>
+          <div id="screen" aria-label="Видеоплеер">
+            <div class="empty-screen">
+              <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 72 72" fill="none"><rect x="9" y="17" width="54" height="38" rx="9" stroke="currentColor" stroke-width="2"/><path d="m31 27 16 9-16 9V27Z" fill="currentColor"/></svg></span>
+              <h1>Хорошее кино.<br>Ваша компания.</h1>
+              <p>Добавьте ссылку на видео<br>и позовите близких в комнату.</p>
+            </div>
+          </div>
+          <div class="playback-controls" aria-label="Управление видео для всей комнаты">
+            <button type="button" class="control" id="back10" disabled aria-label="Назад на 10 секунд">−10 с</button>
+            <button type="button" class="button primary play-button" id="play" disabled>Смотреть</button>
+            <button type="button" class="control" id="pause" disabled>Пауза</button>
+            <button type="button" class="control" id="forward10" disabled aria-label="Вперёд на 10 секунд">+10 с</button>
+          </div>
+          <div id="msg" class="message" role="status" aria-live="polite" aria-atomic="true"></div>
+        </div>
+
+        <section class="source-panel panel" aria-labelledby="source-title">
+          <div class="section-heading">
+            <h2 id="source-title">Что смотрим?</h2>
+            <span class="source-services">YouTube · Rutube · VK Видео</span>
+          </div>
+          <p id="source-context" class="hint" hidden></p>
+          <label class="sr-only" for="link">Ссылка на конкретное видео</label>
+          <div class="source-form">
+            <input id="link" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Вставьте ссылку на видео">
+            <button type="button" class="button primary" id="open">Включить для всех</button>
+          </div>
+          <p class="hint">Пауза и перемотка общие для участников комнаты.</p>
+        </section>
+      </section>
+
+      <aside class="company-panel panel" aria-labelledby="company-title">
+        <span class="eyebrow">ВМЕСТЕ, ГДЕ БЫ ВЫ НИ БЫЛИ</span>
+        <div class="company-art" aria-hidden="true"><span>●</span><span>●</span><span>●</span></div>
+        <h2 id="company-title">Позовите своих</h2>
+        <p>Отправьте ссылку девушке, семье или друзьям. Она откроет эту же комнату.</p>
+        <button type="button" class="button primary" id="invite">Пригласить в комнату</button>
+        <button type="button" class="button secondary" id="copy-invite">Скопировать ссылку</button>
+        <div class="company-separator"></div>
+        <h3>Видео отстало?</h3>
+        <p class="hint">Вернитесь к текущему моменту просмотра остальных участников.</p>
+        <button type="button" class="button secondary" id="sync">Догнать остальных</button>
+      </aside>
+    </main>
+
+    <footer>Один фильм. Один момент. Ваша компания.</footer>
+  </div>
 </body>
 </html>
