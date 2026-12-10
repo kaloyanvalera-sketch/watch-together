@@ -3,7 +3,8 @@ const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http);
 app.get('/', (q, res) => res.sendFile(__dirname + '/index.html'));
-app.get('/app.js', (q, res) => res.sendFile(__dirname + '/app.js'));
+for (const f of ['app.js', 'movies.js', 'catalog.js'])
+  app.get('/' + f, (q, res) => res.sendFile(__dirname + '/' + f));
 
 const rooms = new Map(); // id -> { url, playing, time, at }
 const now = r => r.playing ? r.time + (Date.now() - r.at) / 1000 : r.time;
