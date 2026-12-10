@@ -184,7 +184,7 @@ test('/start replies in plain Russian with the HTTPS Mini App button and real in
     assert.equal(body.chat_id, 42);
     assert.match(body.text, /Привет!/);
     assert.match(body.text, /каталоге/);
-    assert.match(body.text, /вставь ссылку/);
+    assert.match(body.text, /Варианты просмотра/);
     assert.match(body.text, /Пригласить в комнату/);
     assert.doesNotMatch(body.text, /созда[йв].*комнат|room_private_value/i);
     assert.equal(Object.hasOwn(body, 'parse_mode'), false);

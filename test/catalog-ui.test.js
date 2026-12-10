@@ -27,15 +27,16 @@ function catalogBrowser(localMovies = []) {
     remove() { this.removed = true; }
     click() { return this.listeners.get('click')?.(); }
   }
-  for (const id of ['source-context', 'link', 'screen', 'list', 'find', 'catalog-note', 'genres', 'catalog-search', 'watch-by-link', 'catalog-all', 'catalog-playable', 'catalog-sort', 'catalog-more', 'catalog-count', 'catalog-total']) {
+  for (const id of ['source-context', 'link', 'screen', 'list', 'find', 'catalog-note', 'genres', 'catalog-search', 'watch-by-link', 'catalog-all', 'catalog-playable', 'catalog-sort', 'catalog-more', 'catalog-count', 'catalog-total', 'viewing-options', 'viewing-options-title', 'viewing-options-body', 'viewing-options-close', 'viewing-options-paste']) {
     elements.set(id, new Element());
   }
   elements.get('source-context').hidden = true;
+  elements.get('viewing-options').hidden = true;
   elements.get('catalog-sort').value = 'selection';
   const context = vm.createContext({
     document: { getElementById: id => elements.get(id), createElement: tag => new Element(tag) },
     window: { matchMedia: () => ({ matches: true }), watch: async url => watched.push(url) },
-    MOVIES: localMovies, URLSearchParams, AbortController,
+    MOVIES: localMovies, URL, URLSearchParams, AbortController,
     setTimeout: fn => { const id = nextTimer++; timers.set(id, fn); return id; },
     clearTimeout: id => timers.delete(id),
     // Deliberately allow an aborted request to resolve: a late response must
@@ -71,32 +72,34 @@ function catalogBrowser(localMovies = []) {
     match.click();
   }
   function descendants(element) { return [element, ...element.children.flatMap(descendants)]; }
-  function button(label) {
-    const match = descendants(elements.get('list')).find(element => element.tagName === 'button' && element.textContent === label);
+  function button(label, container = 'list') {
+    const match = descendants(elements.get(container)).find(element => element.tagName === 'button' && element.textContent === label);
     assert.ok(match, `Expected catalogue button: ${label}`);
     return match;
   }
   const listText = () => descendants(elements.get('list')).map(element => element.textContent).join(' ');
+  const links = (container = 'list') => descendants(elements.get(container)).filter(element => element.tagName === 'a');
+  const optionsText = () => descendants(elements.get('viewing-options-body')).map(element => element.textContent).join(' ');
   const cards = () => elements.get('list').children.filter(element => element.className === 'movie-card');
   const titles = () => cards().map(element => element.children.find(child => child.tagName === 'h3').textContent);
-  return { elements, requests, watched, respond, submit, type, runTimers, sort, genre, button, listText, cards, titles, flush };
+  return { elements, requests, watched, respond, submit, type, runTimers, sort, genre, button, listText, links, optionsText, cards, titles, flush };
 }
 
-function largeSelection(count = 132) {
+function largeSelection(count = 132, playableEvery = 4) {
   return Array.from({ length: count }, (_, index) => ({
     title: `Фильм ${String(index + 1).padStart(3, '0')}`,
     year: 1900 + index,
     genre: index >= 100 ? 'Драма, Вестерн' : 'Драма, Приключения',
-    link: index % 4 === 0 ? `https://rutube.ru/video/${String(index).padStart(32, '0')}/` : ''
+    link: index % playableEvery === 0 ? `https://rutube.ru/video/${String(index).padStart(32, '0')}/` : ''
   }));
 }
 
 test('a large selection appears immediately and every film beyond the first 50 is reachable in pages of 24', async () => {
-  const movies = largeSelection();
+  const movies = largeSelection(240, 1);
   const h = catalogBrowser(movies);
   assert.equal(h.cards().length, 24, 'saved films must be visible while the API is still loading');
-  assert.equal(h.elements.get('catalog-count').textContent, 'Показано 24 из 132');
-  assert.equal(h.elements.get('catalog-total').textContent, '132 фильма в подборке');
+  assert.equal(h.elements.get('catalog-count').textContent, 'Показано 24 из 240');
+  assert.equal(h.elements.get('catalog-total').textContent, '240 фильмов для просмотра · 240 всего в каталоге');
   assert.equal(h.requests[0].url, '/api/catalog');
   await h.respond(0, { movies });
   const firstCard = h.cards()[0];
@@ -108,19 +111,19 @@ test('a large selection appears immediately and every film beyond the first 50 i
   assert.equal(h.titles().at(-1), 'Фильм 072');
   h.elements.get('catalog-more').click();
   h.elements.get('catalog-more').click();
-  assert.equal(h.elements.get('catalog-more').textContent, 'Показать ещё 12');
-  h.elements.get('catalog-more').click();
-  assert.equal(h.cards().length, 132);
-  assert.equal(h.titles().at(-1), 'Фильм 132');
-  assert.equal(new Set(h.titles()).size, 132);
-  assert.equal(h.elements.get('catalog-count').textContent, 'Показано 132 из 132');
+  assert.equal(h.elements.get('catalog-more').textContent, 'Показать ещё 24');
+  while (!h.elements.get('catalog-more').hidden) h.elements.get('catalog-more').click();
+  assert.equal(h.cards().length, 240);
+  assert.equal(h.titles().at(-1), 'Фильм 240');
+  assert.equal(new Set(h.titles()).size, 240);
+  assert.equal(h.elements.get('catalog-count').textContent, 'Показано 240 из 240');
   assert.equal(h.elements.get('catalog-more').hidden, true);
   assert.equal(h.requests.length, 1, 'pagination should use the whole selection already fetched');
 });
 
 test('secondary genres use the complete API selection, including films beyond the first 100', async () => {
   const h = catalogBrowser();
-  await h.respond(0, { movies: largeSelection() });
+  await h.respond(0, { movies: largeSelection(132, 1) });
   const labels = h.elements.get('genres').children.map(element => element.textContent);
   assert.deepEqual(labels, ['Все', 'Вестерн', 'Драма', 'Приключения']);
   assert.equal(labels.some(label => label.includes(',')), false);
@@ -138,6 +141,7 @@ test('pagination resets for genre, playable-only, sorting and a new title search
   const movies = largeSelection();
   const h = catalogBrowser(movies);
   await h.respond(0, { movies });
+  h.elements.get('catalog-all').click();
   h.elements.get('catalog-more').click();
   h.genre('Драма');
   assert.equal(h.cards().length, 24);
@@ -173,6 +177,7 @@ test('the default order is curated and can be restored after alphabetical or new
   ];
   const h = catalogBrowser(movies);
   await h.respond(0, { movies });
+  h.elements.get('catalog-all').click();
   assert.deepEqual(h.titles(), ['Яблоко', 'Бумеранг', 'Арка']);
   h.sort('title');
   assert.deepEqual(h.titles(), ['Арка', 'Бумеранг', 'Яблоко']);
@@ -193,7 +198,7 @@ test('playable-only empty state offers reset and link fallback without treating 
   assert.match(h.listText(), /нет готовых источников/);
   assert.equal(h.elements.get('catalog-more').hidden, true);
   h.elements.get('link').value = 'https://youtu.be/dQw4w9WgXcQ';
-  h.button('Вставить ссылку на фильм').click();
+  h.button('У меня есть своя ссылка').click();
   assert.equal(h.elements.get('link').value, '');
   assert.equal(h.elements.get('link').focused, true);
   assert.equal(h.watched.length, 0);
@@ -216,28 +221,36 @@ test('pending searches without local matches never prematurely report a missing 
   assert.deepEqual(h.titles(), ['Новая премьера']);
 });
 
-test('a film missing from the catalogue offers a link action and focuses its input', async () => {
+test('a film missing from the catalogue immediately offers platform searches without focusing paste', async () => {
   const h = catalogBrowser();
   h.submit('Несуществующий фильм');
   await h.respond(1, { movies: [] });
   assert.match(h.listText(), /Несуществующий фильм.*не найден/);
-  h.button('Вставить ссылку на фильм').click();
-  assert.equal(h.elements.get('link').focused, true);
-  assert.equal(h.elements.get('link').scrolls.length, 1);
-  assert.equal(h.elements.get('source-context').hidden, false);
-  assert.match(h.elements.get('source-context').textContent, /Несуществующий фильм/);
+  assert.equal(h.links().length, 3);
+  assert.equal(new URL(h.links()[0].href).searchParams.get('query'), 'Несуществующий фильм');
+  assert.equal(h.elements.get('link').focused, false);
+  assert.equal(h.elements.get('link').scrolls.length, 0);
+  assert.match(h.listText(), /ссылки на поиск/);
   assert.equal(h.watched.length, 0);
 });
 
-test('a found film without a playable source uses the link fallback without calling watch', async () => {
+test('a found film opens viewing options with exact-title platform searches before optional paste', async () => {
   const h = catalogBrowser();
   await h.respond(0, { movies: [{ title: 'Фильм без источника', year: 2001, genre: 'Драма', link: '' }] });
+  h.elements.get('catalog-all').click();
   h.elements.get('link').value = 'https://youtu.be/dQw4w9WgXcQ';
-  h.button('Вставить ссылку').click();
+  h.button('Варианты просмотра').click();
   assert.equal(h.watched.length, 0);
-  assert.equal(h.elements.get('link').value, '', 'the previously selected film must not remain in the fallback input');
+  assert.equal(h.elements.get('viewing-options').hidden, false);
+  assert.equal(h.elements.get('link').focused, false);
+  assert.equal(h.elements.get('viewing-options-title').focused, true);
+  assert.equal(h.links('viewing-options-body').length, 3);
+  assert.deepEqual(h.links('viewing-options-body').map(link => link.textContent), ['Поиск на Rutube', 'Поиск на VK Видео', 'Поиск на YouTube']);
+  assert.equal(new URL(h.links('viewing-options-body')[0].href).searchParams.get('query'), 'Фильм без источника 2001');
+  assert.match(h.optionsText(), /страницы поиска/);
+  h.elements.get('viewing-options-paste').click();
+  assert.equal(h.elements.get('link').value, '', 'an explicit paste action clears the old film');
   assert.equal(h.elements.get('link').focused, true);
-  assert.equal(h.elements.get('source-context').hidden, false);
   assert.match(h.elements.get('source-context').textContent, /Фильм без источника/);
 });
 
@@ -254,6 +267,7 @@ test('a film with a source starts through the shared watch function exactly once
 
 test('late responses from old searches cannot replace the newest results', async () => {
   const h = catalogBrowser();
+  h.elements.get('catalog-all').click();
   h.submit('Старый запрос');
   h.submit('Новый запрос');
   assert.equal(h.requests[1].options.signal.aborted, true);
@@ -268,6 +282,7 @@ test('late responses from old searches cannot replace the newest results', async
 
 test('typing invalidates old results before the debounce expires and a one-letter query stays helpful', async () => {
   const h = catalogBrowser();
+  h.elements.get('catalog-all').click();
   h.submit('Старое название');
   h.type('Новое название');
   assert.equal(h.requests[1].options.signal.aborted, true);
@@ -289,6 +304,8 @@ test('an API failure leaves the full saved selection browsable and filterable', 
   const h = catalogBrowser(largeSelection());
   h.requests[0].reject(new Error('offline'));
   await h.flush();
+  assert.equal(h.elements.get('catalog-count').textContent, 'Показано 24 из 33');
+  h.elements.get('catalog-all').click();
   assert.equal(h.elements.get('catalog-count').textContent, 'Показано 24 из 132');
   assert.match(h.elements.get('catalog-note').textContent, /каталог сейчас недоступен/);
   h.elements.get('catalog-more').click();
@@ -297,4 +314,117 @@ test('an API failure leaves the full saved selection browsable and filterable', 
   h.genre('Вестерн');
   assert.equal(h.titles()[0], 'Фильм 101');
   assert.equal(h.elements.get('catalog-count').textContent, 'Показано 24 из 32');
+});
+
+test('the first screen and its count show only configured playable films, with metadata explicitly selectable', async () => {
+  const movies = largeSelection();
+  const h = catalogBrowser(movies);
+  assert.equal(h.elements.get('catalog-playable').attributes.get('aria-pressed'), 'true');
+  assert.equal(h.elements.get('catalog-total').textContent, '33 фильма для просмотра · 132 всего в каталоге');
+  assert.equal(h.elements.get('catalog-count').textContent, 'Показано 24 из 33');
+  assert.doesNotMatch(h.listText(), /Нужна ссылка|Вставить ссылку/);
+  await h.respond(0, { movies });
+  h.elements.get('catalog-all').click();
+  assert.equal(h.elements.get('catalog-count').textContent, 'Показано 24 из 132');
+  h.elements.get('catalog-more').click();
+  assert.ok(h.cards().some(card => card.children[0].children.some(child => child.className === 'movie-availability' && child.textContent === 'Варианты просмотра')));
+});
+
+test('offline and API catalogues reject unsupported source pages and normalize supported video links', async () => {
+  const movies = [
+    { title: 'Страница фильма', link: 'https://www.mosfilm.ru/cinema/film/' },
+    { title: 'Канал вместо фильма', link: 'https://www.youtube.com/@studio' },
+    { title: 'Подмена домена', link: 'https://rutube.ru.evil.example/video/0123456789abcdef0123456789abcdef/' },
+    { title: 'Готовый фильм', link: 'https://youtu.be/dQw4w9WgXcQ?t=10', poster: 'https://www.mosfilm.ru/poster.jpg' }
+  ];
+  const h = catalogBrowser(movies);
+  assert.deepEqual(h.titles(), ['Готовый фильм']);
+  assert.match(h.elements.get('catalog-total').textContent, /^1 фильм для просмотра/);
+  assert.equal(h.cards()[0].children[0].children.find(child => child.tagName === 'img').src, movies[3].poster);
+  h.requests[0].reject(new Error('offline'));
+  await h.flush();
+  assert.deepEqual(h.titles(), ['Готовый фильм']);
+  h.button('Смотреть вместе').click();
+  assert.deepEqual(h.watched, ['https://www.youtube.com/watch?v=dQw4w9WgXcQ']);
+  h.elements.get('catalog-all').click();
+  assert.equal(h.cards().length, 4);
+  h.button('Варианты просмотра').click();
+  assert.equal(h.watched.length, 1);
+  h.submit('');
+  await h.respond(1, { movies });
+  h.elements.get('catalog-playable').click();
+  assert.deepEqual(h.titles(), ['Готовый фильм']);
+});
+
+test('fallback search understands sequel aliases and ё while showing missing-source discoveries clearly', async () => {
+  const movies = [
+    { title: 'Дюна: Часть вторая', year: 2024, aliases: ['Дюна 2', 'Dune 2'], link: '' },
+    { title: 'Ёлки — история', link: 'https://rutube.ru/video/0123456789abcdef0123456789abcdef/' }
+  ];
+  const h = catalogBrowser(movies);
+  h.submit('дюна2');
+  h.requests[1].reject(new Error('offline'));
+  await h.flush();
+  assert.match(h.listText(), /нет фильмов с готовым источником/);
+  assert.equal(h.elements.get('catalog-playable').attributes.get('aria-pressed'), 'true');
+  assert.equal(new URL(h.links()[0].href).searchParams.get('query'), 'Дюна: Часть вторая 2024');
+  h.button('Варианты просмотра: Дюна: Часть вторая (2024)').click();
+  assert.equal(h.elements.get('viewing-options').hidden, false);
+  assert.equal(h.links('viewing-options-body').length, 3);
+  assert.equal(h.elements.get('link').focused, false);
+  assert.equal(h.watched.length, 0);
+  h.submit('елки история');
+  assert.deepEqual(h.titles(), ['Ёлки — история']);
+  h.requests[2].reject(new Error('offline'));
+  await h.flush();
+  assert.deepEqual(h.titles(), ['Ёлки — история']);
+});
+
+test('verified alternative sources start the chosen video in one tap and offer ordinary external links', async () => {
+  const youtube = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+  const rutube = 'https://rutube.ru/video/0123456789abcdef0123456789abcdef/';
+  const h = catalogBrowser([{ title: 'Выбранный фильм', year: 2020, sources: [
+    { url: youtube, label: 'Киностудия · YouTube', provider: 'youtube' },
+    { url: rutube, label: 'Киностудия · Rutube', provider: 'rutube' }
+  ] }]);
+  assert.deepEqual(h.titles(), ['Выбранный фильм'], 'a valid sources array works without a legacy link');
+  h.button('Смотреть вместе').click();
+  assert.deepEqual(h.watched, [youtube]);
+  const opener = h.button('Варианты просмотра');
+  opener.click();
+  assert.equal(h.elements.get('viewing-options').hidden, false);
+  const rows = h.elements.get('viewing-options-body').children.find(child => child.className === 'source-choices').children;
+  assert.equal(rows.length, 2);
+  const external = h.links('viewing-options-body').find(link => link.textContent === 'Открыть на Rutube');
+  assert.equal(external.href, rutube);
+  assert.equal(external.target, '_blank');
+  assert.equal(external.rel, 'noopener noreferrer');
+  rows[1].children[1].children[0].click();
+  assert.deepEqual(h.watched, [youtube, rutube]);
+  assert.equal(h.elements.get('viewing-options').hidden, true);
+  opener.click();
+  h.elements.get('viewing-options-close').click();
+  assert.equal(h.elements.get('viewing-options').hidden, true);
+  assert.equal(opener.focused, true);
+});
+
+test('unsafe source choices are ignored and search text cannot become markup or another query parameter', async () => {
+  const title = '<img src=x onerror=alert(1)> & q=другой фильм';
+  const h = catalogBrowser([{ title, year: 2024, sources: [
+    { url: 'javascript:alert(1)', label: 'Плохая ссылка' },
+    { url: 'https://www.youtube.com.evil.example/watch?v=dQw4w9WgXcQ', label: 'Подмена' },
+    { url: 'https://example.com/film', label: 'Страница' }
+  ] }]);
+  assert.equal(h.cards().length, 0);
+  h.elements.get('catalog-all').click();
+  h.button('Варианты просмотра').click();
+  assert.equal(h.links('viewing-options-body').length, 3, 'only the fixed search destinations remain');
+  assert.doesNotMatch(h.optionsText(), /Плохая ссылка|Подмена|Страница/);
+  assert.equal(h.elements.get('viewing-options-title').textContent, `Варианты просмотра: ${title} (2024)`);
+  const search = new URL(h.links('viewing-options-body')[0].href);
+  assert.equal(search.origin, 'https://rutube.ru');
+  assert.equal(search.searchParams.get('query'), title + ' 2024');
+  assert.equal([...search.searchParams.keys()].length, 1);
+  assert.equal(h.watched.length, 0);
+  assert.equal(h.elements.get('link').focused, false);
 });
