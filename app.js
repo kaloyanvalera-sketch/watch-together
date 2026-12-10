@@ -1,5 +1,5 @@
 // Впишите имя бота и короткое имя Mini App из BotFather
-const APP_LINK = 'https://t.me/YOUR_BOT/YOUR_APP';
+const APP_LINK = 'https://t.me/bober_films_bot/watch';
 
 const tg = window.Telegram.WebApp;
 tg.ready(); tg.expand();
